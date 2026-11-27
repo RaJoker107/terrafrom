@@ -1,1 +1,65 @@
 
+name: Deploy Terraform Infrastructure to AWS
+
+on:
+  push:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  terraform:
+    name: Terraform Deploy
+    runs-on: ubuntu-latest
+
+    steps:
+      # Checkout repository
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      # Install Terraform
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.14.6"
+
+      # AWS OIDC Authentication
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+
+      # Verify AWS Authentication
+      - name: Verify AWS Identity
+        run: aws sts get-caller-identity
+
+      # Terraform Formatting
+      - name: Terraform Format
+        run: terraform fmt -check -recursive
+
+      # Initialize Terraform
+      - name: Terraform Init
+        run: terraform init -input=false
+
+      # Validate Terraform
+      - name: Terraform Validate
+        run: terraform validate
+
+      # Terraform Plan
+      - name: Terraform Plan
+        run: terraform plan -input=false -out=tfplan
+
+      # Deploy Infrastructure
+      - name: Terraform Apply
+        run: terraform apply -input=false -auto-approve tfplan
+
+      # Display Load Balancer DNS
+      - name: Show Load Balancer DNS
+        run: terraform output loadbalancerdns
+
