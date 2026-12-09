@@ -5,6 +5,11 @@ on:
   push:
     branches:
       - main
+      - 'feature/**'
+
+  pull_request:
+    branches:
+      - main
 
   workflow_dispatch:
 
@@ -13,53 +18,87 @@ permissions:
   contents: read
 
 jobs:
-  terraform:
-    name: Terraform Deploy
+
+  # STAGE 1: Terraform Plan
+  terraform-plan:
+    name: Terraform Plan
     runs-on: ubuntu-latest
 
     steps:
-      # Checkout repository
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      # Install Terraform
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "1.14.6"
 
-      # AWS OIDC Authentication
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v6.3.1
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: us-east-1
 
-      # Verify AWS Authentication
       - name: Verify AWS Identity
         run: aws sts get-caller-identity
 
-      # Terraform Formatting
       - name: Terraform Format
         run: terraform fmt -check -recursive
 
-      # Initialize Terraform
       - name: Terraform Init
         run: terraform init -input=false
 
-      # Validate Terraform
       - name: Terraform Validate
         run: terraform validate
 
-      # Terraform Plan
       - name: Terraform Plan
         run: terraform plan -input=false -out=tfplan
 
-      # Deploy Infrastructure
+      - name: Upload Terraform Plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-plan
+          path: tfplan
+          retention-days: 1
+
+  # STAGE 2: Manual Approval and Terraform Apply
+  terraform-apply:
+    name: Terraform Apply
+    runs-on: ubuntu-latest
+
+    needs: terraform-plan
+
+    # Apply only after pushing to main
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
+    # GitHub Environment approval
+    environment: production
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.14.6"
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.1
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+
+      - name: Terraform Init
+        run: terraform init -input=false
+
+      - name: Download Terraform Plan
+        uses: actions/download-artifact@v4
+        with:
+          name: terraform-plan
+
       - name: Terraform Apply
         run: terraform apply -input=false -auto-approve tfplan
 
-      # Display Load Balancer DNS
       - name: Show Load Balancer DNS
         run: terraform output loadbalancerdns
-
