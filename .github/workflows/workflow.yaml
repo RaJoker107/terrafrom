@@ -1,11 +1,11 @@
 
-name: Deploy Terraform to AWS
+name: Deploy Terraform Infrastructure to AWS
 
 on:
   push:
     branches:
       - main
-      - 'feature/**'
+      - klaus.1.1
 
   pull_request:
     branches:
@@ -14,39 +14,86 @@ on:
   workflow_dispatch:
 
 permissions:
-  id-token: write
   contents: read
 
 jobs:
-  terraform:
+
+  # Stage 1: Terraform Plan
+  terraform-plan:
+    name: Terraform Plan
     runs-on: ubuntu-latest
 
     steps:
-      # Get repository code
-      - name: Checkout
+      - name: Checkout Code
         uses: actions/checkout@v4
 
-      # Install Terraform
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: "1.14.6"
 
-      
+      # Connect to AWS using Access Keys
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.1
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
 
-      # Initialize Terraform
       - name: Terraform Init
         run: terraform init
 
-      # Check Terraform code
       - name: Terraform Validate
         run: terraform validate
 
-      # Preview infrastructure changes
       - name: Terraform Plan
         run: terraform plan -out=tfplan
 
-      # Deploy only when code is pushed to main
+      - name: Upload Terraform Plan
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-plan
+          path: tfplan
+          retention-days: 1
+
+  # Stage 2: Manual Approval and Apply
+  terraform-apply:
+    name: Terraform Apply
+    runs-on: ubuntu-latest
+
+    needs: terraform-plan
+
+    # Apply only on klaus.1.1 or main pushes
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/klaus.1.1')
+
+    environment: production
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: "1.14.6"
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.1
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+
+      - name: Terraform Init
+        run: terraform init
+
+      - name: Download Terraform Plan
+        uses: actions/download-artifact@v4
+        with:
+          name: terraform-plan
+
       - name: Terraform Apply
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: terraform apply -auto-approve tfplan
+
+      - name: Show Load Balancer DNS
+        run: terraform output loadbalancerdns
